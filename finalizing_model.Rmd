@@ -529,7 +529,7 @@ Here, we find that the model with SLP_010 is not great.
 Taking into account all the analysis we have done, we will remove SLP_010 from the final model. The original metrics PAADVVOL (physical activity) and the interaction term with GEN_05 were still not significant. This may change after correcting model assumptions. 
 
 ```{r fitting-new-fixed-model}
-new_added_predictors <- c(new_relevant_predictors, "SLP_015", "GEN_20", "COV2_005", "DHHDGHSZ")
+new_added_predictors <- c(new_relevant_predictors, "SLP_015", "GEN_20", "COV2_005")
 
 new_model_data <- get_model_data(cleaned_data, new_added_predictors, response = "LSM_01")
 new_model <- lm(
@@ -634,11 +634,14 @@ This confirms that removing PAADVVOL and our interaction term are the only actio
 
 We will not perform forward selection to pick new predictors. Since we are particularly interested in inference and not prediction, we will maintain a simpler and interpretable model rather than applying greedy algorithms to get the best model.
 
-Before we conclude our final models, check about multicolinearity one last time.
+Before we conclude our final models, check about multicolinearity one last time, as well as a partial F-test.
 ```{r}
 vif(boxcox_new_model, type = "predictor")
+
+anova(boxcox_subsetted_model, boxcox_new_model)
 ```
-From the results, nothing is violated. Thus, this concludes our final model. In this model, PAADVVOL and our interaction term were not found to be siginificant predictors of life satisfaction. 
+
+From the results, nothing is violated. Thus, this concludes our final model. In this model, PAADVVOL and our interaction term were not found to be siginificant predictors of life satisfaction. Moreover, the partial F-test showed that the added predictors is significantly better than the reduced model. 
 
 ```{r final-summary-output}
 summary(boxcox_new_model)
@@ -661,3 +664,246 @@ The MSE of the LOOCV was 634, compared to our final model's 625.25. This increas
 
 Notes:
 Interestingly, frequency of refreshing sleep (SLP_015) is strongly and significantly associated with perceived life satisfaction. It is known that both exercise and mental health impact frequency of refreshing sleep. It would be interesting to explore the dynamics between mental health, exercise, and refreshing sleep.
+
+# Final Plots (for poster)
+```{r final_plots}
+library(showtext)
+font_add_google(name = "Work Sans", family = "Work Sans")
+
+# Defining Themes
+poster <- list(
+  # text and colours
+  base_size     = 14,          # all text sizes scale from this
+  font          = "Work Sans",          # e.g. "Helvetica"; "" uses the default
+  fill          = "#a8beda", # histograms and boxplots
+  point_colour  = "#a8beda",
+  point_alpha   = 1,
+  ref_colour    = "grey40",    # y = 0 and y = x reference lines
+  ref_type      = "dashed",
+  smooth_colour = "red",
+
+  # border and ticks
+  border_colour = "black",
+  border_width  = 1,         # line width of the panel border and ticks
+  tick_length   = 4,           # in points
+
+  # saved image size (applies to every figure unless overridden below)
+  width  = 6,                  # inches
+  height = 4,                  # inches
+  dpi    = 300
+)
+
+showtext_auto()
+showtext_opts(dpi = poster$dpi)
+
+# Per-figure size overrides: list only the figures that differ from the default
+fig_sizes <- list(
+  LSM_01_after = c(width = 7.5, height = 5),
+  LSM_01_before = c(width = 7.5, height = 5),
+  qqplot_before = c(width = 7, height = 5),
+  qqplot_after = c(width = 7, height = 5),
+  resid_DHHDGHSZ = c(width = 4, height = 4),
+  resid_PAADVVOL_before = c(width = 7.5, height = 5),
+  resid_PAADVVOL_after = c(width = 7.5, height = 5)
+)
+
+theme_poster <- function(base_size = poster$base_size, base_family = poster$font) {
+  theme_minimal(base_size = base_size, base_family = base_family) +
+    theme(
+      plot.title          = element_text(face = "bold", size = rel(1.1)),
+      plot.title.position = "plot",
+      panel.grid.minor    = element_blank(),
+      strip.text          = element_text(face = "bold", hjust = 0),
+      axis.title          = element_text(size = rel(0.9)),
+
+      # border around the plotting area
+      panel.border        = element_rect(colour = poster$border_colour, fill = NA,
+                                         linewidth = poster$border_width),
+      # tick marks (theme_minimal turns them off, so turn them back on)
+      axis.ticks          = element_line(colour = poster$border_colour,
+                                         linewidth = poster$border_width),
+      axis.ticks.length   = unit(poster$tick_length, "pt")
+    )
+}
+theme_set(theme_poster())
+
+# Layer helpers
+poster_points <- function(...) geom_point(colour = poster$point_colour, alpha = poster$point_alpha, ...)
+ref_hline     <- function(y = 0) geom_hline(yintercept = y, colour = poster$ref_colour, linetype = poster$ref_type)
+ref_abline    <- function() geom_abline(slope = 1, intercept = 0, colour = poster$ref_colour, linetype = poster$ref_type)
+
+# Saves one figure as <name>.png, using the default size unless fig_sizes overrides it
+output_dir <- "poster_figures"
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+save_poster <- function(plot, name) {
+  size <- modifyList(list(width = poster$width, height = poster$height),
+                     as.list(fig_sizes[[name]]))
+  ggsave(file.path(output_dir, paste0(name, ".png")), plot,
+         width = size$width, height = size$height, dpi = poster$dpi, bg = "white")
+}
+
+# ---- Figure 1: Skew corrections (before vs after)} ----
+
+before_skew_correction_data <- new_model_data
+after_skew_correction_data <- boxcox_new_model_data
+
+get_histogram <- function(data, var, max_distinct = 15) {
+  vals <- sort(unique(data[[var]]))
+
+  if (length(vals) <= max_distinct) {
+    # If there's basically only a few possible values, then it's not continuous
+    # So in this case, make each bin's edge span the whole value so there's no gaps
+    mids   <- (head(vals, -1) + tail(vals, -1)) / 2
+    breaks <- c(
+      vals[1] - (mids[1] - vals[1]), # left edge
+      mids,
+      vals[length(vals)] + (vals[length(vals)] - mids[length(mids)]) # right edge
+    )  
+
+    ggplot(data, aes(x = .data[[var]], y = after_stat(density))) +
+      geom_histogram(breaks = breaks, fill = poster$fill, colour = NA) +
+      labs(y = "Density")
+  } else {
+    # If it's continuous, then just do it normally. colour = NA prevents bars from looking separate
+    ggplot(data, aes(x = .data[[var]])) +
+      geom_histogram(bins = poster$hist_bins, fill = poster$fill, colour = NA) +
+      labs(y = "Frequency")
+  }
+}
+
+# PAADVVOL before vs after
+PAADVVOL_before <- get_histogram(before_skew_correction_data, "PAADVVOL") + 
+  labs(
+    subtitle = "Distribution of PAADVVOL before skew correction",
+    x = "PAADVVOL (Volume of physical weekly activity in hours)"
+  )
+
+PAADVVOL_after <- get_histogram(after_skew_correction_data, "PAADVVOL") + 
+  labs(
+    subtitle = "Distribution of PAADVVOL after skew correction",
+    x = "log(1 + PAADVVOL) (Volume of physical weekly activity in hours)"
+  )
+
+# LSM_01 before vs after
+LSM_01_before <- get_histogram(before_skew_correction_data, "LSM_01") + 
+  labs(
+    subtitle = "Distribution of LSM_01 before power transformation",
+    x = "LSM_01 (Perceived life satisfaction, scale 0-10)"
+  )
+
+LSM_01_after <- get_histogram(after_skew_correction_data, "LSM_01") + 
+  labs(
+    subtitle = "Distribution of LSM_01 after power transformation",
+    x = "(LSM_01 + 1)^2 (Perceived life satisfaction, scale 0-10)"
+  )
+
+# ---- Figure 2: Correcting Model Assumptions ----
+
+library(broom) 
+
+before_assumption_correction_data <- augment(new_model, data = new_model_data) |>
+  mutate(theoretical_q = qnorm(ppoints(n()))[rank(.std.resid, ties.method = "first")])
+
+after_assumption_correction_data <- augment(boxcox_new_model, data = boxcox_new_model_data) |>
+  mutate(theoretical_q = qnorm(ppoints(n()))[rank(.std.resid, ties.method = "first")])
+
+# QQ-plot before vs after
+qqplot_before <- ggplot(before_assumption_correction_data, aes(x = theoretical_q, y = .std.resid)) + 
+  poster_points() + 
+  ref_abline() + 
+  labs(
+    subtitle = "Normal QQ-plot, before assumption correction",
+    x = "Theoretical Quantiles",
+    y = "Ordered Residuals"
+  )
+
+qqplot_after <- ggplot(after_assumption_correction_data, aes(x = theoretical_q, y = .std.resid)) + 
+  poster_points() + 
+  ref_abline() + 
+  labs(
+    subtitle = "Normal QQ-plot, after assumption correction",
+    x = "Theoretical Quantiles",
+    y = "Ordered Residuals"
+  )
+
+# Residuals vs Fitted, before vs after
+resid_fitted_before <- ggplot(before_assumption_correction_data, aes(x = .fitted, y = .resid)) + 
+  poster_points() + 
+  ref_hline() + 
+  labs(
+    subtitle = "Residuals vs fitted values, before assumption correction",
+    x = "Fitted Values",
+    y = "Residuals"
+  )
+
+resid_fitted_after <- ggplot(after_assumption_correction_data, aes(x = .fitted, y = .resid)) + 
+  poster_points() + 
+  ref_hline() + 
+  labs(
+    subtitle = "Residuals vs fitted values, after assumption correction",
+    x = "Fitted Values",
+    y = "Residuals"
+  )
+
+# Residuals vs PAADVVOL, before vs after
+resid_PAADVVOL_before <- ggplot(before_assumption_correction_data, aes(x = PAADVVOL, y = .resid)) + 
+  poster_points() + 
+  ref_hline() + 
+  labs(
+    subtitle = "Residuals vs PAADVVOL, before assumption correction",
+    x = "PAADVVOL (Weekly volume of physical activity in hours)",
+    y = "Residuals"
+  )
+
+resid_PAADVVOL_after <- ggplot(after_assumption_correction_data, aes(x = PAADVVOL, y = .resid)) + 
+  poster_points() + 
+  ref_hline() + 
+  labs(
+    subtitle = "Residuals vs PAADVVOL, after assumption correction",
+    x = "PAADVVOL (Weekly volume of physical activity in hours)",
+    y = "Residuals"
+  )
+
+# ---- Figure 3: Residuals vs Candidate Predictors ----
+
+# One boxplot of the current model's standardized residuals across one candidate's levels
+resid_vs_candidate <- function(var) {
+  ggplot(diag_data, aes(x = factor(.data[[var]]), y = resid)) +
+    geom_boxplot(fill = poster$fill, outlier.alpha = poster$point_alpha, outlier.size = 0.8) +
+    ref_hline() +
+    labs(y = "Standardized residual")
+}
+
+resid_SLP_015 <- resid_vs_candidate("SLP_015") +
+  labs(subtitle = "Residuals vs refreshing sleep (SLP_015)",
+       x     = "How often sleep is refreshing (1 = never, 5 = often)")
+
+resid_GEN_20 <- resid_vs_candidate("GEN_20") +
+  labs(subtitle = "Residuals vs sense of community belonging (GEN_20)",
+       x     = "Sense of belonging (1 = strong, 4 = weak)")
+
+resid_COV2_005 <- resid_vs_candidate("COV2_005") +
+  labs(subtitle = "Residuals vs mental health since the pandemic (COV2_005)",
+       x     = "Mental health after vs before the pandemic (1 = better, 5 = worse)")
+
+resid_DHHDGHSZ <- resid_vs_candidate("DHHDGHSZ") +
+  labs(subtitle = "Residuals vs living alone (DHHDGHSZ)",
+       x     = "Lives alone")
+
+resid_SLP_010 <- resid_vs_candidate("SLP_010") +
+  labs(subtitle = "Residuals vs trouble sleeping (SLP_010)",
+       x     = "Frequency trouble going to or staying asleep (1 = never, 5 = often)")
+
+# ---- Saving Figures ----
+poster_figures <- mget(c(
+  "PAADVVOL_before", "PAADVVOL_after", "LSM_01_before", "LSM_01_after",
+  "qqplot_before", "qqplot_after",
+  "resid_fitted_before", "resid_fitted_after",
+  "resid_PAADVVOL_before", "resid_PAADVVOL_after",
+  "resid_SLP_015", "resid_GEN_20", "resid_COV2_005", "resid_DHHDGHSZ", "resid_SLP_010"
+))
+
+# Iterates over each object and saves it
+iwalk(poster_figures, save_poster)
+```
