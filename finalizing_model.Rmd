@@ -126,6 +126,8 @@ best <- regsubsets(LSM_01 ~ PAADVVOL * GEN_05 + PAA_15A + LBFDGHPW + GEN_01 + GE
 # nvmax default is 8, really.big is needed above 9 preds
 summary(best)
 
+subsets_original <- best
+
 #plotting for visualization
 # note: with subsets(best, statistic = "adjr2",legend = FALSE) everything was overlapping and impossible to read
 ```
@@ -502,6 +504,8 @@ best <- regsubsets(
 # nvmax default is 8, really.big is needed above 9 preds
 summary(best)
 
+subsets_new <- best
+
 #plotting for visualization
 # note: with subsets(best, statistic = "adjr2",legend = FALSE) everything was overlapping and impossible to read
 ```
@@ -564,34 +568,34 @@ generate_plots(new_model, relevant_predictors = new_added_predictors[!grepl(":",
 This shows violation of normality. Thus, Boxcox will be performed on the response in the same way as above. The right-skew for PAADVVOL will also be corrected in the same way as above. All other predictors are discrete in nature and so they will not be skew-corrected. 
 
 ```{r}
-boxcox_new_model_data <- new_model_data
+final_model_data <- new_model_data
 
 # fitting new model with transformed preds.
 # PAADVVOL is right skewed
-boxcox_new_model_data$PAADVVOL <- log1p(boxcox_new_model_data$PAADVVOL)
+final_model_data$PAADVVOL <- log1p(final_model_data$PAADVVOL)
 
 # Fitting Y + 1 to prevent log(0) errors
 new_boxcox_fit <- lm(
   formula = reformulate(c(new_added_predictors, "PAADVVOL:GEN_05"), response = "I(LSM_01 + 1)"),
-  data = boxcox_new_model_data
+  data = final_model_data
 )
 
 # Finding optimization for normalizing errors
 summary(powerTransform(new_boxcox_fit))
 
-boxcox_new_model_data$LSM_01 <- (boxcox_new_model_data$LSM_01 + 1)^2
+final_model_data$LSM_01 <- (final_model_data$LSM_01 + 1)^2
 
-boxcox_new_model <- lm(
+final_model <- lm(
   formula = reformulate(c(new_added_predictors, "PAADVVOL:GEN_05"), "LSM_01"),
-  data = boxcox_new_model_data
+  data = final_model_data
 )
 
 generate_plots(
-  boxcox_new_model, 
+  final_model, 
   new_added_predictors, 
   output_dir = "part_two/figures/new_model_boxcox", 
   pairwise_predictors = intersect(new_added_predictors, numeric_classes), 
-  model_data = boxcox_new_model_data
+  model_data = final_model_data
 )
 ```
 
@@ -602,11 +606,13 @@ This fixed normality, and variance seems to be relatively constant. Assumptions 
 library(leaps)
 best <- regsubsets(
   x = reformulate(c(new_added_predictors, "PAADVVOL:GEN_05"), response = "LSM_01"), 
-  data = boxcox_new_model_data, 
+  data = final_model_data, 
   nbest = 2, 
   nvmax = 11, really.big = TRUE, method = "exhaustive")
 # nvmax default is 8, really.big is needed above 9 preds
 summary(best)
+
+subsets_final <- best
 
 #plotting for visualization
 # note: with subsets(best, statistic = "adjr2",legend = FALSE) everything was overlapping and impossible to read
@@ -651,24 +657,24 @@ We will not perform forward selection to pick new predictors. Since we are parti
 
 Before we conclude our final models, check about multicolinearity one last time, as well as a partial F-test.
 ```{r}
-vif(boxcox_new_model, type = "predictor")
+vif(final_model, type = "predictor")
 
-anova(boxcox_subsetted_model, boxcox_new_model)
+anova(boxcox_subsetted_model, final_model)
 ```
 
 From the results, nothing is violated. Thus, this concludes our final model. In this model, PAADVVOL and our interaction term were not found to be siginificant predictors of life satisfaction. Moreover, the partial F-test showed that the added predictors is significantly better than the reduced model. 
 
 ```{r final-summary-output}
-summary(boxcox_new_model)
+summary(final_model)
 ```
 
 Finally, we want to validate the model using LOOCV.
 
 ```{r model-validtion}
-y_i <- boxcox_new_model_data$LSM_01
-y_i_hat <- fitted(boxcox_new_model)
-h_ii <- hatvalues(boxcox_new_model)
-n <- nobs(boxcox_new_model)
+y_i <- final_model_data$LSM_01
+y_i_hat <- fitted(final_model)
+h_ii <- hatvalues(final_model)
+n <- nobs(final_model)
 
 mse_model <- sum((y_i - y_i_hat)^2) / n
 mse_loocv <- sum(((y_i - y_i_hat)/(1 - h_ii))^2) / n
@@ -683,17 +689,19 @@ Interestingly, frequency of refreshing sleep (SLP_015) is strongly and significa
 # Final Plots (for poster)
 ```{r final_plots}
 library(showtext)
+
+# This is the font our poster uses
 font_add_google(name = "Work Sans", family = "Work Sans")
 
 # Defining Themes
 poster <- list(
   # text and colours
-  base_size     = 14,          # all text sizes scale from this
-  font          = "Work Sans",          # e.g. "Helvetica"; "" uses the default
-  fill          = "#a8beda", # histograms and boxplots
-  point_colour  = "#a8beda",
-  point_alpha   = 1,
-  ref_colour    = "grey40",    # y = 0 and y = x reference lines
+  base_size     = 14,
+  font          = "Work Sans", 
+  fill          = "#c5a8da", # histograms and boxplots
+  point_colour  = "#9963d0",
+  point_alpha   = 0.7,
+  ref_colour    = "#43085c",    # y = 0 and y = x reference lines
   ref_type      = "dashed",
   smooth_colour = "red",
 
@@ -705,13 +713,20 @@ poster <- list(
   # saved image size (applies to every figure unless overridden below)
   width  = 6,                  # inches
   height = 4,                  # inches
-  dpi    = 300
+  dpi    = 300,
+
+  # Colours for the heatmap for all possible subset stuff
+  heat_low   = "#f7eefa",
+  heat_high  = "#5d1a91",
+  heat_empty = "white",
+
+  hist_bins = 30 
 )
 
 showtext_auto()
 showtext_opts(dpi = poster$dpi)
 
-# Per-figure size overrides: list only the figures that differ from the default
+# Per-figure size overrides
 fig_sizes <- list(
   LSM_01_after = c(width = 7.5, height = 5),
   LSM_01_before = c(width = 7.5, height = 5),
@@ -719,7 +734,15 @@ fig_sizes <- list(
   qqplot_after = c(width = 7, height = 5),
   resid_DHHDGHSZ = c(width = 4, height = 4),
   resid_PAADVVOL_before = c(width = 7.5, height = 5),
-  resid_PAADVVOL_after = c(width = 7.5, height = 5)
+  resid_PAADVVOL_after = c(width = 7.5, height = 5),
+  subsets_bic = c(width = 5.5, height = 7),
+  resid_final_DHH_SEX = c(width = 4, height = 3.5),
+  resid_final_GEN_05 = c(width = 4.7, height = 3.5),
+  resid_final_GEN_01 = c(width = 5, height = 3.5),
+  resid_final_GEN_10 = c(width = 5, height = 3.5),
+  resid_final_PAADVVOL = c(width = 5, height = 3.5),
+  resid_final_COV2_005 = c(width = 7, height = 4),
+  resid_COV2_005 = c(width = 7, height = 4)
 )
 
 theme_poster <- function(base_size = poster$base_size, base_family = poster$font) {
@@ -761,7 +784,7 @@ save_poster <- function(plot, name) {
 # ---- Figure 1: Skew corrections (before vs after)} ----
 
 before_skew_correction_data <- new_model_data
-after_skew_correction_data <- boxcox_new_model_data
+after_skew_correction_data <- final_model_data
 
 get_histogram <- function(data, var, max_distinct = 15) {
   vals <- sort(unique(data[[var]]))
@@ -791,13 +814,13 @@ get_histogram <- function(data, var, max_distinct = 15) {
 PAADVVOL_before <- get_histogram(before_skew_correction_data, "PAADVVOL") + 
   labs(
     subtitle = "Distribution of PAADVVOL before skew correction",
-    x = "PAADVVOL (Volume of physical weekly activity in hours)"
+    x = "PAADVVOL (Volume of weekly physical weekly activity)"
   )
 
 PAADVVOL_after <- get_histogram(after_skew_correction_data, "PAADVVOL") + 
   labs(
     subtitle = "Distribution of PAADVVOL after skew correction",
-    x = "log(1 + PAADVVOL) (Volume of physical weekly activity in hours)"
+    x = "log(1 + PAADVVOL) (Volume of weekly physical weekly activity)"
   )
 
 # LSM_01 before vs after
@@ -820,7 +843,7 @@ library(broom)
 before_assumption_correction_data <- augment(new_model, data = new_model_data) |>
   mutate(theoretical_q = qnorm(ppoints(n()))[rank(.std.resid, ties.method = "first")])
 
-after_assumption_correction_data <- augment(boxcox_new_model, data = boxcox_new_model_data) |>
+after_assumption_correction_data <- augment(final_model, data = final_model_data) |>
   mutate(theoretical_q = qnorm(ppoints(n()))[rank(.std.resid, ties.method = "first")])
 
 # QQ-plot before vs after
@@ -867,7 +890,7 @@ resid_PAADVVOL_before <- ggplot(before_assumption_correction_data, aes(x = PAADV
   ref_hline() + 
   labs(
     subtitle = "Residuals vs PAADVVOL, before assumption correction",
-    x = "PAADVVOL (Weekly volume of physical activity in hours)",
+    x = "PAADVVOL (Volume of weekly physical weekly activity)",
     y = "Residuals"
   )
 
@@ -876,19 +899,60 @@ resid_PAADVVOL_after <- ggplot(after_assumption_correction_data, aes(x = PAADVVO
   ref_hline() + 
   labs(
     subtitle = "Residuals vs PAADVVOL, after assumption correction",
-    x = "PAADVVOL (Weekly volume of physical activity in hours)",
+    x = "PAADVVOL (Volume of weekly physical weekly activity)",
     y = "Residuals"
   )
 
-# ---- Figure 3: Residuals vs Candidate Predictors ----
+# ---- Figure 3: All possible subsets heatmap ----
 
-# One boxplot of the current model's standardized residuals across one candidate's levels
-resid_vs_candidate <- function(var) {
-  ggplot(diag_data, aes(x = factor(.data[[var]]), y = resid)) +
-    geom_boxplot(fill = poster$fill, outlier.alpha = poster$point_alpha, outlier.size = 0.8) +
-    ref_hline() +
-    labs(y = "Standardized residual")
+# One row per model, one column per term. A tile is coloured if that model includes the term.
+# Darker = better model. The best model is at the top.
+subsets_heatmap <- function(fit, criterion = c("bic", "cp", "adjr2")) {
+  criterion <- match.arg(criterion)
+  s     <- summary(fit)
+  value <- s[[criterion]]
+  higher_is_better <- criterion == "adjr2"
+
+  df <- as.data.frame(s$which[, -1, drop = FALSE]) |>     # drop the intercept column
+    mutate(model = row_number()) |>
+    pivot_longer(-model, names_to = "term", values_to = "included") |>
+    mutate(
+      fill  = ifelse(included, value[model], NA),
+      term  = factor(term, levels = colnames(s$which)[-1]),
+      model = factor(model, levels = order(value, decreasing = !higher_is_better))  # worst at bottom
+    )
+
+  ends <- if (higher_is_better) c(poster$heat_low, poster$heat_high) else c(poster$heat_high, poster$heat_low)
+
+  ggplot(df, aes(x = term, y = model, fill = fill)) +
+    geom_tile() +
+    scale_fill_gradient(low = ends[1], high = ends[2], na.value = poster$heat_empty,
+                        guide = "none") +
+    scale_y_discrete(labels = \(m) round(value[as.integer(m)], 1)) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank())
 }
+
+subsets_bic <- subsets_heatmap(subsets_original, "bic") +
+  labs(subtitle = "All possible subsets of the original model, ranked by BIC",
+       x = "Term", y = "BIC (lower is better)")
+
+# ---- Figure 4: Residuals vs Candidate Predictors ----
+
+# One boxplot of the current model's standardized residuals across one predictor's levels
+resid_vs <- function(data, var, resid = ".std.resid") {
+  x <- data[[var]]
+  p <- ggplot(data, aes(y = .data[[resid]]))
+  p <- if (is.numeric(x) && n_distinct(x) > 15) {
+    p + aes(x = .data[[var]]) + poster_points()
+  } else {
+    p + aes(x = factor(.data[[var]])) +
+      geom_boxplot(fill = poster$fill, outlier.alpha = poster$point_alpha, outlier.size = 0.8)
+  }
+  p + ref_hline() + labs(y = "Standardized residual")
+}
+
+# Specific for the candidate ones, where we use the residuals from before refitting
+resid_vs_candidate <- function(var) resid_vs(diag_data, var, resid = "resid")
 
 resid_SLP_015 <- resid_vs_candidate("SLP_015") +
   labs(subtitle = "Residuals vs refreshing sleep (SLP_015)",
@@ -910,15 +974,102 @@ resid_SLP_010 <- resid_vs_candidate("SLP_010") +
   labs(subtitle = "Residuals vs trouble sleeping (SLP_010)",
        x     = "Frequency trouble going to or staying asleep (1 = never, 5 = often)")
 
+
+# ---- Figure 5: Residuals vs predictors in the final model ----
+
+final_resid <- function(var) resid_vs(after_assumption_correction_data, var)
+
+resid_final_PAADVVOL <- final_resid("PAADVVOL") +
+  labs(subtitle = "Residuals vs physical activity (PAADVVOL)", x = "log(1 + weekly physical activity)")
+
+resid_final_GEN_05 <- final_resid("GEN_05") +
+  labs(subtitle = "Residuals vs perceived mental health (GEN_05)", x = "Perceived mental health")
+
+resid_final_GEN_01 <- final_resid("GEN_01") +
+  labs(subtitle = "Residuals vs perceived general health (GEN_01)",
+       x = "Perceived general health (1 = excellent, 5 = poor)")
+
+resid_final_GEN_10 <- final_resid("GEN_10") +
+  labs(subtitle = "Residuals vs perceived life stress (GEN_10)",
+       x = "Perceived life stress (1 = not at all, 5 = extremely)")
+
+resid_final_DHH_SEX <- final_resid("DHH_SEX") +
+  labs(subtitle = "Residuals vs sex at birth (DHH_SEX)", x = "Sex at birth")
+
+resid_final_SLP_015 <- final_resid("SLP_015") +
+  labs(subtitle = "Residuals vs refreshing sleep (SLP_015)",
+       x = "How often sleep is refreshing (1 = never, 5 = often)")
+
+resid_final_GEN_20 <- final_resid("GEN_20") +
+  labs(subtitle = "Residuals vs sense of community belonging (GEN_20)",
+       x = "Sense of belonging (1 = strong, 4 = weak)")
+
+resid_final_COV2_005 <- final_resid("COV2_005") +
+  labs(subtitle = "Residuals vs mental health since the pandemic (COV2_005)",
+       x = "Mental health after vs before the pandemic (1 = better, 5 = worse)")
+
 # ---- Saving Figures ----
 poster_figures <- mget(c(
   "PAADVVOL_before", "PAADVVOL_after", "LSM_01_before", "LSM_01_after",
   "qqplot_before", "qqplot_after",
   "resid_fitted_before", "resid_fitted_after",
   "resid_PAADVVOL_before", "resid_PAADVVOL_after",
-  "resid_SLP_015", "resid_GEN_20", "resid_COV2_005", "resid_DHHDGHSZ", "resid_SLP_010"
+  "resid_SLP_015", "resid_GEN_20", "resid_COV2_005",
+  "subsets_bic",
+  "resid_final_PAADVVOL", "resid_final_GEN_05", "resid_final_GEN_01", "resid_final_GEN_10",
+  "resid_final_DHH_SEX", "resid_final_SLP_015", "resid_final_GEN_20", "resid_final_COV2_005"
 ))
 
 # Iterates over each object and saves it
 iwalk(poster_figures, save_poster)
+
+
+# Saving final table
+library(broom)
+library(gt)
+
+alpha <- 0.05
+
+# Short descriptions for the table
+short_desc <- c(
+  PAADVVOL = "weekly physical activity, log",
+  GEN_05   = "perceived mental health",
+  GEN_01   = "perceived general health",
+  GEN_10   = "perceived life stress",
+  DHH_SEX  = "sex at birth",
+  SLP_015  = "refreshing sleep",
+  GEN_20   = "community belonging",
+  COV2_005 = "mental health vs. before pandemic"
+)
+
+# Which model term each coefficient belongs to, e.g. "GEN_05Not Good" -> "GEN_05"
+mm <- model.matrix(final_model)
+coef_vars <- c("(Intercept)", attr(terms(final_model), "term.labels"))[attr(mm, "assign") + 1]
+names(coef_vars) <- colnames(mm)
+
+coef_table <- tidy(final_model) |>
+  filter(term != "(Intercept)") |> 
+  mutate(
+    variable = coef_vars[term],
+    level    = substring(term, nchar(variable) + 1),   # factor level, "" for numeric predictors
+    label = case_when(
+      grepl(":", variable) ~ paste0(gsub(":", " × ", variable), " (interaction term)"),
+      level == ""          ~ paste0(variable, " (", coalesce(short_desc[variable], dict[variable]), ")"),
+      TRUE                 ~ paste0(variable, ": ", level, " (", coalesce(short_desc[variable], dict[variable]), ")")
+    ),
+    significant = p.value < alpha,
+    p_value     = format.pval(p.value, digits = 3, eps = 0.001)   # tiny values show as "<0.001"
+  )
+
+coef_gt <- coef_table |>
+  select(Predictor = label, Estimate = estimate, `p-value` = p_value, significant) |>
+  gt() |>
+  fmt_number(columns = Estimate, decimals = 2) |>
+  tab_style(style = cell_text(weight = "bold"),
+            locations = cells_body(rows = significant)) |>
+  cols_hide(significant) |>
+  tab_source_note("Bold: significant. Response is (life satisfaction + 1)²; physical activity is log(1 + x).") |>
+  opt_table_font(font = google_font("Work Sans"))
+
+gtsave(coef_gt, file.path(output_dir, "final_model_coefficients.png"))
 ```
