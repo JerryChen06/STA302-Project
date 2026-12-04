@@ -171,6 +171,21 @@ Resulting subsetted model. From the plot after conducting all possible subsets s
 - DHH_SEX
 - PAADVVOL:GEN_05 (critical for research question)
 
+To confirm whether dropping the other predictors (PAA_15A, LBFDGHPW, INCDGHH, EDDVH3, FSCDVHF2) is justified, we conduct a partial F test comparing the model with only the kept predictors to the full model. Both models are fitted on the same observations.
+
+```{r testing-dropped-predictors}
+# Fit Reduced Model (only the predictors kept after all possible subsets selection)
+model_reduced_subset <- lm(
+  LSM_01 ~ PAADVVOL * GEN_05 + GEN_01 + GEN_10 + DHH_SEX,
+  data = boxcox_model_data
+)
+
+# Partial F Test comparing the dropped predictors
+anova(model_reduced_subset, boxcox_model)
+```
+
+The partial F test produces a high p-value (F(6, 1024) = 0.617, p = 0.717), so we fail to reject the null hypothesis that the coefficients of all the dropped predictors are 0. There is no evidence that the dropped predictors jointly improve the model, which supports our decision to drop them.
+
 ```{r subsetted-model}
 library(lmtest)
 library(car)
